@@ -143,15 +143,39 @@ static void cfg_dir_of(const char *cfg_path, char *dir, int size) {
 
 static int get_cfg_path(void) {
   char exedir[1024];
-  if (home_os_get_exe_dir(exedir, sizeof(exedir)) == 0 && exedir[0]) {
+  char cand[2048];
+  if (home_os_get_exe_dir(exedir, sizeof(exedir)) == 0 && exedir[0] &&
+      strcmp(exedir, "/") != 0 && strncmp(exedir, "/memfd", 6) != 0) {
 #ifdef _WIN32
-    snprintf(g_cfg_path, sizeof(g_cfg_path),
-             "%s\\..\\..\\storage\\cdn\\cdn.cfg", exedir);
+    snprintf(cand, sizeof(cand), "%s\\..\\..\\storage\\cdn\\cdn.cfg", exedir);
 #else
-    snprintf(g_cfg_path, sizeof(g_cfg_path), "%s/../../storage/cdn/cdn.cfg",
-             exedir);
+    snprintf(cand, sizeof(cand), "%s/../../storage/cdn/cdn.cfg", exedir);
 #endif
-    return 0;
+    FILE *tf = fopen(cand, "r");
+    if (tf) {
+      fclose(tf);
+      snprintf(g_cfg_path, sizeof(g_cfg_path), "%s", cand);
+      return 0;
+    }
+  }
+  static const char *const fallbacks[] = {
+#ifdef _WIN32
+    "cdn.cfg",
+    "storage\\cdn\\cdn.cfg",
+    "..\\..\\storage\\cdn\\cdn.cfg"
+#else
+    "cdn.cfg",
+    "storage/cdn/cdn.cfg",
+    "../../storage/cdn/cdn.cfg"
+#endif
+  };
+  for (size_t i = 0; i < sizeof(fallbacks) / sizeof(fallbacks[0]); i++) {
+    FILE *tf = fopen(fallbacks[i], "r");
+    if (tf) {
+      fclose(tf);
+      snprintf(g_cfg_path, sizeof(g_cfg_path), "%s", fallbacks[i]);
+      return 0;
+    }
   }
 #ifdef _WIN32
   snprintf(g_cfg_path, sizeof(g_cfg_path), "storage\\cdn\\cdn.cfg");
@@ -685,6 +709,8 @@ static void send_plain(int c, int status, const char *status_text,
                      "Content-Type: %s\r\n"
                      "Content-Length: %d\r\n"
                      "Access-Control-Allow-Origin: *\r\n"
+                     "Access-Control-Allow-Methods: GET, HEAD, OPTIONS\r\n"
+                     "Cross-Origin-Resource-Policy: cross-origin\r\n"
                      "Connection: close\r\n\r\n",
                      status, status_text, ctype, body_len);
   if (len > 0)
@@ -887,6 +913,8 @@ static void serve_file(int c, const char *file, const char *range_hdr,
                       "%s"
                       "Accept-Ranges: bytes\r\n"
                       "Access-Control-Allow-Origin: *\r\n"
+                      "Access-Control-Allow-Methods: GET, HEAD, OPTIONS\r\n"
+                      "Cross-Origin-Resource-Policy: cross-origin\r\n"
                       "Cache-Control: public, max-age=%d\r\n"
                       "Connection: close\r\n\r\n",
                       status, status_text, get_mime(file), clen, range_extra,
