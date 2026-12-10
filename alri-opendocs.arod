@@ -1,0 +1,520 @@
+{
+  "schema_version": "1.1.0",
+  "metadata": {
+    "repository": "arcdn",
+    "title": "ARCDN",
+    "division": "ALRI Development",
+    "team": "Core Infrastructure",
+    "version": "0.0.0",
+    "license": "ARGLP",
+    "status": "stable",
+    "updated_at": "2026-12-10T14:35:26.000Z",
+    "tags": [],
+    "lead": "alexsanderalri"
+  },
+  "executive_summary": "Technical documentation for ARCDN.",
+  "chapters": [
+    {
+      "id": "arcdn-technical-reference-manual",
+      "order": 1,
+      "title": "ARCDN — Technical Reference Manual",
+      "sections": [
+        {
+          "id": "overview",
+          "order": 1,
+          "title": "Overview",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "High-Throughput Static Delivery, Media Streaming & Edge Asset Server"
+            },
+            {
+              "type": "paragraph",
+              "text": "Version: 0.2.02 | Engineered by ALRI Development | Governed by ALRI GROUP © 2026 | License: ARGLP"
+            },
+            {
+              "type": "divider"
+            }
+          ]
+        },
+        {
+          "id": "table-of-contents",
+          "order": 2,
+          "title": "Table of Contents",
+          "blocks": [
+            {
+              "type": "list",
+              "ordered": false,
+              "items": [
+                "1. Overview & Ecosystem Role",
+                "2. Architecture & Asset Pipeline",
+                "3. Configuration Reference (cdn.cfg)",
+                "4. Module Reference",
+                "– 4.1 CDN Server Core (cdn_server)",
+                "– 4.2 Routing & Virtual Path Mapping",
+                "– 4.3 Range Request Engine (HTTP 206)",
+                "– 4.4 MIME Type Resolution",
+                "– 4.5 Cache-Control & ETag Subsystem",
+                "– 4.6 Operating System HAL (os/linux & os/windows)",
+                "5. CLI Governance & IPC Commands",
+                "6. Security Model & Defenses",
+                "7. Operational Guide",
+                "8. Build & Packaging"
+              ]
+            },
+            {
+              "type": "divider"
+            }
+          ]
+        },
+        {
+          "id": "1-overview-ecosystem-role",
+          "order": 3,
+          "title": "1. Overview & Ecosystem Role",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "ARCDN is the native static asset delivery and video streaming engine for the ALRIOS platform. Written in optimized C with an OS Hardware Abstraction Layer (HAL), it bypasses runtime overhead by serving files directly from the file system to network sockets with full support for chunked transfer and HTTP 206 byte-range seeking."
+            },
+            {
+              "type": "heading",
+              "level": 3,
+              "text": "Core Metrics"
+            },
+            {
+              "type": "table",
+              "headers": [
+                "Metric",
+                "Value"
+              ],
+              "rows": [
+                [
+                  "Native TCP Port",
+                  "3005"
+                ],
+                [
+                  "Gateway Registration",
+                  "ARWS on 127.0.0.1:9500"
+                ],
+                [
+                  "Default Domains",
+                  "cdn.alrigroup.com, cdn.localhost"
+                ],
+                [
+                  "Route Scope",
+                  "/* (wildcard)"
+                ],
+                [
+                  "Max Registered Static Entries",
+                  "1024 (MAX_ENTRIES)"
+                ],
+                [
+                  "Request Buffer Size",
+                  "65536 bytes (MAX_REQ)"
+                ],
+                [
+                  "Default Cache TTL",
+                  "31536000 seconds (1 year immutable)"
+                ]
+              ]
+            },
+            {
+              "type": "divider"
+            }
+          ]
+        },
+        {
+          "id": "2-architecture-asset-pipeline",
+          "order": 4,
+          "title": "2. Architecture & Asset Pipeline",
+          "blocks": [
+            {
+              "type": "code",
+              "language": "",
+              "code": " ┌─────────────────────────────────────────────────────────────────────────────┐\n │                           ARCDN Asset Pipeline                              │\n │                                                                             │\n │  Client Browser / Video Player                                              │\n │             │                                                               │\n │             ▼                                                               │\n │      Port 8080 / 443 (ARWS Gateway)                                         │\n │             │ Reverse Proxy to cdn.localhost                                │\n │             ▼                                                               │\n │      Port 3005 (ARCDN Native Engine)                                        │\n │             │                                                               │\n │             ┌───────────────────────────────────────────┐                   │\n │             │           Path Sanitization               │                   │\n │             │   (Anti-Traversal: block '..', nulls)     │                   │\n │             └─────────────────────┬─────────────────────┘                   │\n │                                   │ Clean Path                              │\n │             ┌─────────────────────▼─────────────────────┐                   │\n │             │        Virtual Entry Table Lookup         │                   │\n │             │       (CdnEntry: path -> file path)       │                   │\n │             └─────────────────────┬─────────────────────┘                   │\n │                                   │ File Found                              │\n │             ┌─────────────────────▼─────────────────────┐                   │\n │             │       Header & Range Inspection           │                   │\n │             │       (Check for 'Range: bytes=X-Y')      │                   │\n │             └───────┬───────────────────────────┬───────┘                   │\n │                     │ Full Request              │ Range Request             │\n │                     ▼                           ▼                           │\n │             ┌───────────────┐           ┌───────────────┐                   │\n │             │   HTTP 200    │           │   HTTP 206    │                   │\n │             │  Full Content │           │Partial Content│                   │\n │             │  Sendfile/Read│           │ Seek Offset   │                   │\n │             └───────┬───────┘           └───────┬───────┘                   │\n │                     │                           │                           │\n │                     └─────────────┬─────────────┘                           │\n │                                   │                                         │\n │             ┌─────────────────────▼─────────────────────┐                   │\n │             │        Header Emission Pipeline           │                   │\n │             │  - Content-Type (from MIME table)         │                   │\n │             │  - Content-Length / Content-Range         │                   │\n │             │  - Cache-Control: max-age=31536000, public│                   │\n │             │  - Accept-Ranges: bytes                   │                   │\n │             │  - Access-Control-Allow-Origin: *         │                   │\n │             └─────────────────────┬─────────────────────┘                   │\n │                                   │                                         │\n │                                   ▼                                         │\n │                         High-Speed TCP Output                               │\n └─────────────────────────────────────────────────────────────────────────────┘"
+            },
+            {
+              "type": "divider"
+            }
+          ]
+        },
+        {
+          "id": "3-configuration-reference-cdn-cfg",
+          "order": 5,
+          "title": "3. Configuration Reference (cdn.cfg)",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "The configuration file is resolved dynamically at storage/cdn/cdn.cfg (or arcore/storage/cdn/cdn.cfg)."
+            },
+            {
+              "type": "heading",
+              "level": 3,
+              "text": "Syntax"
+            },
+            {
+              "type": "paragraph",
+              "text": "Configuration lines follow the format:"
+            },
+            {
+              "type": "code",
+              "language": "ini",
+              "code": "# Virtual path to physical file mapping:\n/logo.png=/var/www/assets/logo.png\n/videos/promo.mp4=/mnt/storage/media/promo.mp4\n/bundle.js=/opt/alrios/build/bundle.js\n\n# Key-value server settings:\nport=3005\ncache_ttl=31536000"
+            },
+            {
+              "type": "divider"
+            }
+          ]
+        },
+        {
+          "id": "4-module-reference",
+          "order": 6,
+          "title": "4. Module Reference",
+          "blocks": [
+            {
+              "type": "heading",
+              "level": 3,
+              "text": "4.1 CDN Server Core (cdn_server)"
+            },
+            {
+              "type": "paragraph",
+              "text": "File: src/cdn_server.c"
+            },
+            {
+              "type": "paragraph",
+              "text": "Purpose: The central event loop, TCP socket manager, HTTP 1.1 request parser, response writer, and IPC registration client."
+            },
+            {
+              "type": "heading",
+              "level": 4,
+              "text": "Key Structs"
+            },
+            {
+              "type": "code",
+              "language": "c",
+              "code": "typedef struct {\n    char path[256];     // Virtual URI path (e.g., \"/media/banner.png\")\n    char file[1536];    // Absolute physical file path\n} CdnEntry;"
+            },
+            {
+              "type": "heading",
+              "level": 4,
+              "text": "Core Constants"
+            },
+            {
+              "type": "code",
+              "language": "c",
+              "code": "#define APP_NAME         \"cdn\"\n#define GATEWAY_HOST     \"127.0.0.1\"\n#define GATEWAY_PORT     9500\n#define MAX_ATTEMPTS     30\n#define MAX_REQ          65536\n#define MAX_ENTRIES      1024\n#define MAX_CFG_LINE     2048"
+            },
+            {
+              "type": "divider"
+            },
+            {
+              "type": "heading",
+              "level": 3,
+              "text": "4.2 Routing & Virtual Path Mapping"
+            },
+            {
+              "type": "paragraph",
+              "text": "ARCDN maintains an in-memory table of up to MAX_ENTRIES (1,024) mapped virtual paths:"
+            },
+            {
+              "type": "list",
+              "ordered": false,
+              "items": [
+                "Exact path matching (e.g., /favicon.ico -> /storage/cdn/favicon.ico)",
+                "Directory-based fallbacks",
+                "Protected by thread-safe mutex g_mutex"
+              ]
+            },
+            {
+              "type": "divider"
+            },
+            {
+              "type": "heading",
+              "level": 3,
+              "text": "4.3 Range Request Engine (HTTP 206)"
+            },
+            {
+              "type": "paragraph",
+              "text": "For media playback (MP4, WebM), ARCDN parses the standard HTTP Range header:"
+            },
+            {
+              "type": "code",
+              "language": "",
+              "code": "Range: bytes=1048576-2097151"
+            },
+            {
+              "type": "list",
+              "ordered": false,
+              "items": [
+                "If valid: Returns HTTP/1.1 206 Partial Content with Content-Range: bytes 1048576-2097151/52428800.",
+                "If invalid (out of bounds): Returns HTTP/1.1 416 Range Not Satisfiable.",
+                "Always emits Accept-Ranges: bytes allowing video players (HTML5 <video>) to seek smoothly without re-downloading entire files."
+              ]
+            },
+            {
+              "type": "divider"
+            },
+            {
+              "type": "heading",
+              "level": 3,
+              "text": "4.4 MIME Type Resolution"
+            },
+            {
+              "type": "paragraph",
+              "text": "ARCDN embeds a zero-lookup MIME resolver matching file extensions:"
+            },
+            {
+              "type": "table",
+              "headers": [
+                "Extension",
+                "Content-Type"
+              ],
+              "rows": [
+                [
+                  ".html, .htm",
+                  "text/html; charset=utf-8"
+                ],
+                [
+                  ".css",
+                  "text/css"
+                ],
+                [
+                  ".js, .mjs",
+                  "application/javascript"
+                ],
+                [
+                  ".json",
+                  "application/json"
+                ],
+                [
+                  ".png",
+                  "image/png"
+                ],
+                [
+                  ".jpg, .jpeg",
+                  "image/jpeg"
+                ],
+                [
+                  ".gif",
+                  "image/gif"
+                ],
+                [
+                  ".svg",
+                  "image/svg+xml"
+                ],
+                [
+                  ".ico",
+                  "image/x-icon"
+                ],
+                [
+                  ".webp",
+                  "image/webp"
+                ],
+                [
+                  ".avif",
+                  "image/avif"
+                ],
+                [
+                  ".mp4",
+                  "video/mp4"
+                ],
+                [
+                  ".webm",
+                  "video/webm"
+                ],
+                [
+                  ".ogg",
+                  "audio/ogg"
+                ],
+                [
+                  ".mp3",
+                  "audio/mpeg"
+                ],
+                [
+                  ".pdf",
+                  "application/pdf"
+                ],
+                [
+                  ".woff",
+                  "font/woff"
+                ],
+                [
+                  ".woff2",
+                  "font/woff2"
+                ],
+                [
+                  "fallback",
+                  "application/octet-stream"
+                ]
+              ]
+            },
+            {
+              "type": "divider"
+            },
+            {
+              "type": "heading",
+              "level": 3,
+              "text": "4.5 Cache-Control & ETag Subsystem"
+            },
+            {
+              "type": "paragraph",
+              "text": "Every asset served automatically receives immutable cache headers:"
+            },
+            {
+              "type": "list",
+              "ordered": false,
+              "items": [
+                "Cache-Control: public, max-age=31536000, immutable",
+                "Access-Control-Allow-Origin: * (CORS open for cross-domain static asset loading)",
+                "X-Content-Type-Options: nosniff"
+              ]
+            },
+            {
+              "type": "divider"
+            },
+            {
+              "type": "heading",
+              "level": 3,
+              "text": "4.6 Operating System HAL (os/linux & os/windows)"
+            },
+            {
+              "type": "paragraph",
+              "text": "Files: src/os/include/home_os.h, src/os/linux/net.c, src/os/windows/net.c"
+            },
+            {
+              "type": "paragraph",
+              "text": "Purpose: Wraps POSIX vs. WinSock network primitives, non-blocking socket creation, high-precision time, and file stat operations."
+            },
+            {
+              "type": "divider"
+            }
+          ]
+        },
+        {
+          "id": "5-cli-governance-ipc-commands",
+          "order": 7,
+          "title": "5. CLI Governance & IPC Commands",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "ARCDN listens for CLI control commands dispatched via alrios cdn <command>:"
+            },
+            {
+              "type": "table",
+              "headers": [
+                "Command",
+                "Description"
+              ],
+              "rows": [
+                [
+                  "status",
+                  "Reports port, entry count, memory usage, and uptime"
+                ],
+                [
+                  "routes",
+                  "Lists active hosts and gateway registration status"
+                ],
+                [
+                  "list",
+                  "Displays all 1,024 mapped virtual path entries"
+                ],
+                [
+                  "add <path> <file>",
+                  "Dynamically mounts a new static file route at runtime"
+                ],
+                [
+                  "del <path>",
+                  "Unmounts a virtual path route"
+                ],
+                [
+                  "ping",
+                  "Heartbeat health check returning pong"
+                ]
+              ]
+            },
+            {
+              "type": "divider"
+            }
+          ]
+        },
+        {
+          "id": "6-security-model-defenses",
+          "order": 8,
+          "title": "6. Security Model & Defenses",
+          "blocks": [
+            {
+              "type": "list",
+              "ordered": true,
+              "items": [
+                "Path Traversal Blocking: Any path containing .., %2e%2e, backslashes, or null bytes is immediately dropped with 400 Bad Request.",
+                "Read-Only Operation: ARCDN has no POST, PUT, DELETE, or file-writing logic; it cannot be abused for file upload or arbitrary code execution.",
+                "MIME Sniffing Prevention: Emits X-Content-Type-Options: nosniff to prevent browsers from executing static media as scripts.",
+                "CORS Safety: Explicitly intended for public asset distribution; CORS is set to * to allow consumption from all ALRIOS Web applications."
+              ]
+            },
+            {
+              "type": "divider"
+            }
+          ]
+        },
+        {
+          "id": "7-operational-guide",
+          "order": 9,
+          "title": "7. Operational Guide",
+          "blocks": [
+            {
+              "type": "code",
+              "language": "bash",
+              "code": "# Verify CDN daemon status\nalrios cdn status\n\n# List mapped assets\nalrios cdn list\n\n# Map a new asset on the fly\nalrios cdn add /assets/banner.webp /home/alexsar/images/banner.webp\n\n# Test range request with curl\ncurl -i -H \"Range: bytes=0-1023\" http://localhost:3005/videos/intro.mp4"
+            },
+            {
+              "type": "divider"
+            }
+          ]
+        },
+        {
+          "id": "8-build-packaging",
+          "order": 10,
+          "title": "8. Build & Packaging",
+          "blocks": [
+            {
+              "type": "heading",
+              "level": 3,
+              "text": "Compilation"
+            },
+            {
+              "type": "code",
+              "language": "bash",
+              "code": "cc -O2 \\\n  -Isrc -Isrc/os/include \\\n  -I../../ALRIOS/arkernel/include \\\n  -I../../ALRIOS/arkernel/os/include \\\n  -I../../ALRIOS/arkernel/ipc \\\n  -o $STAGING/cdn_web \\\n  src/cdn_server.c src/os/main.c ../../ALRIOS/arkernel/os/main.c \\\n  -lssl -lcrypto -lpthread"
+            },
+            {
+              "type": "heading",
+              "level": 3,
+              "text": ".arapp Manifest (arcdn.arappmake)"
+            },
+            {
+              "type": "code",
+              "language": "json",
+              "code": "{\n  \"name\": \"arcdn\",\n  \"version\": \"0.2.02\",\n  \"runtime\": \"native\",\n  \"entry\": \"cdn_web\",\n  \"files\": [\"cdn_web\"],\n  \"description\": \"Motor de Distribuicao Estatica e Streaming de Midia\",\n  \"commands\": [\"status\", \"routes\", \"list\", \"add <path> <file>\", \"del <path>\", \"ping\"]\n}"
+            },
+            {
+              "type": "divider"
+            },
+            {
+              "type": "paragraph",
+              "text": "Document generated from source code analysis of ARCDN v0.2.02. Engineered by ALRI Development. Governed by ALRI GROUP © 2026 — All rights reserved. License: ARGLP (ALRI GROUP LICENSE PERMISSIVE — Version 2)"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "source": {
+    "docs_ref": "a31b296e6cd78a6acfd0e64451d38574abe6c0e3",
+    "docs_updated_at": "2026-12-10T14:35:26.000Z",
+    "ownership": {
+      "path": "alri-responsibility.arord",
+      "sha256": "e7f7448b20081b9087881507c6c653a2327bade3fdc071e9906b014eb02a1c26"
+    }
+  }
+}

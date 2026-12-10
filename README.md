@@ -16,6 +16,8 @@
 
 ---
 
+> **Company:** ALRI Group | **Division:** ALRI Development | **Team:** Core Infrastructure | **Lead:** @alexsanderalri | **License:** ARGLP
+
 ## Overview
 
 **ARCDN** is a lightweight, high-performance static file server and content delivery node built in pure C for the [ALRIOS](https://github.com/alrigroup/alrios) operating system.
