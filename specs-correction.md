@@ -1,48 +1,48 @@
-# ESPECIFICAÇÃO TÉCNICA DE ENGENHARIA E PLANO DE REMEDIAÇÃO ZERO-TRUST
-## REPOSITÓRIO: ARCDN NATIVE STATIC FILE & CDN DAEMON (`arcdn`)
-**Classificação:** Documento Técnico de Engenharia / Padrão Mandatório de Remediação  
-**Autor:** ALRI.AI — Architecture & Quality Assurance Division  
-**Data:** 2026-09-24  
-**Versão Alvo:** `v0.2.03-hardened`  
-**Referência Normativa:** `others/ardev-standards-rules` (`01-governance`, `02-cybersecurity-and-zero-trust`, `03-engineering-principles`, `04-git-and-versioning`, `05-documentation-standards`, `stacks/stack-c-systems.md`)
+# ENGINEERING TECHNICAL SPECIFICATION AND ZERO-TRUST REMEDIATION PLAN
+## REPOSITORY: ARCDN NATIVE STATIC FILE & CDN DAEMON (`arcdn`)
+**Classification:** Engineering Technical Document / Mandatory Remediation Standard  
+**Author:** ALRI.AI — Architecture & Quality Assurance Division  
+**Date:** 2026-09-24  
+**Target Version:** `v0.2.03-hardened`  
+**Normative Reference:** `others/ardev-standards-rules` (`01-governance`, `02-cybersecurity-and-zero-trust`, `03-engineering-principles`, `04-git-and-versioning`, `05-documentation-standards`, `stacks/stack-c-systems.md`)
 
 ---
 
-## 1. Dossiê Executivo e Diagnóstico de Conformidade
+## 1. Executive Dossier and Compliance Diagnosis
 
-O `arcdn` é o daemon de distribuição de arquivos estáticos de altíssimo desempenho da ALRIOS, provendo hot-reloading em memória, streaming de mídias e cache com zero cópias (`sendfile` / `mmap`).
+`arcdn` is ALRIOS's ultra-high-performance static file distribution daemon, providing in-memory hot-reloading, media streaming, and zero-copy caching (`sendfile` / `mmap`).
 
-Na auditoria externa de QA Zero-Trust, o `arcdn` obteve a nota **89/100 (REQUER ADEQUAÇÃO)** decorrente de:
-1. **Funções C Proibidas:** 2 ocorrências de `strcpy` em `src/os/linux/path.c:18` e `src/os/windows/path.c:19`.
-2. **Prevenção de Path Traversal:** Necessidade de reforçar a sanitização de caminhos canônicos (`realpath` / `GetFullPathName`) contra ataques de evasão `../../`.
-3. **Ausência de Headers de Copyright 2026:** Em todos os 7 arquivos-fonte do projeto.
+In the external Zero-Trust QA audit, `arcdn` obtained the score **89/100 (REQUIRES ADEQUATION)** resulting from:
+1. **Forbidden C Functions:** 2 occurrences of `strcpy` in `src/os/linux/path.c:18` and `src/os/windows/path.c:19`.
+2. **Path Traversal Prevention:** Need to reinforce the sanitization of canonical paths (`realpath` / `GetFullPathName`) against `../../` evasion attacks.
+3. **Absence of 2026 Copyright Headers:** In all 7 source files of the project.
 
 ---
 
-## 2. Inventário Exaustivo de Defeitos e Violações
+## 2. Exhaustive Inventory of Defects and Violations
 
-| ID | Arquivo Afetado | Linha | Severidade | Categoria | Descrição da Violação |
+| ID | Affected File | Line | Severity | Category | Violation Description |
 |:---:|---|:---:|:---:|---|---|
-| DEF-01 | `src/os/linux/path.c` | 18 | ALTA | Buffer Overflow | Uso de `strcpy` em normalização de caminhos de arquivos estáticos |
-| DEF-02 | `src/os/windows/path.c` | 19 | ALTA | Buffer Overflow | Uso de `strcpy` em manipulação de diretórios Win32 |
-| DEF-03 | `src/cdn_server.c` | 245 | MÉDIA | Path Traversal | Validação de caminho estático dependente de strings relativas |
-| DEF-04 | 7 arquivos `.c`/`.h` | 1-15 | MÉDIA | Governança/IP | Cabeçalhos institucionais 2026 ausentes |
+| DEF-01 | `src/os/linux/path.c` | 18 | HIGH | Buffer Overflow | Use of `strcpy` in normalization of static file paths |
+| DEF-02 | `src/os/windows/path.c` | 19 | HIGH | Buffer Overflow | Use of `strcpy` in Win32 directory handling |
+| DEF-03 | `src/cdn_server.c` | 245 | MEDIUM | Path Traversal | Static path validation dependent on relative strings |
+| DEF-04 | 7 `.c`/`.h` files | 1-15 | MEDIUM | Governance/IP | Missing 2026 institutional headers |
 
 ---
 
-## 3. Diretrizes de Conduta do Desenvolvedor
+## 3. Developer Conduct Guidelines
 
-1. **Eliminação de `strcpy`:** Substituir imediatamente por `strncpy` delimitado ou `snprintf` com validação de truncamento.
-2. **Defesa em Profundidade contra Path Traversal:**
-   - Todo caminho requisitado via HTTP (ex: `GET /assets/../../etc/passwd`) deve ser resolvido via `realpath` e verificado se possui como prefixo exato o diretório raiz autorizado (`base_dir`).
-   - Se o caminho resolvido não começar com `base_dir`, retornar imediatamente `403 Forbidden` ou `404 Not Found` e registrar evento de segurança.
+1. **Elimination of `strcpy`:** Immediately replace with bounded `strncpy` or `snprintf` with truncation validation.
+2. **Defense in Depth against Path Traversal:**
+   - Every path requested via HTTP (e.g.: `GET /assets/../../etc/passwd`) must be resolved via `realpath` and verified to have the authorized root directory (`base_dir`) as exact prefix.
+   - If the resolved path does not start with `base_dir`, immediately return `403 Forbidden` or `404 Not Found` and log a security event.
 
 ---
 
-## 4. Especificações Técnicas de Código Passo a Passo
+## 4. Step-by-Step Technical Code Specifications
 
-### 4.1 Correção DEF-01 e DEF-02: Eliminação de `strcpy` em `path.c`
-#### Código Corrigido e Blindado (After):
+### 4.1 DEF-01 and DEF-02 Correction: Elimination of `strcpy` in `path.c`
+#### Corrected and Hardened Code (After):
 ```c
 /* ====================================================================
  * Copyright (c) 2026 ALRI Development. All rights reserved.
@@ -65,13 +65,13 @@ int os_path_sanitize_and_resolve(const char *base_root, const char *req_path, ch
 
     char resolved[PATH_MAX];
     if (!realpath(combined, resolved)) {
-        return -3; // Arquivo inexistente ou inacessível
+        return -3; // File does not exist or is inaccessible
     }
 
     size_t root_len = strlen(base_root);
     if (strncmp(resolved, base_root, root_len) != 0 || 
         (resolved[root_len] != '/' && resolved[root_len] != '\0')) {
-        return -4; // Violação de Path Traversal bloqueada
+        return -4; // Path traversal violation blocked
     }
 
     size_t res_len = strlen(resolved);
@@ -87,39 +87,39 @@ int os_path_sanitize_and_resolve(const char *base_root, const char *req_path, ch
 
 ---
 
-## 5. Especificação de Cache e Entrega Zero-Copy
+## 5. Cache and Zero-Copy Delivery Specification
 
-O `arcdn` deve utilizar `sendfile(2)` no Linux para transferir dados diretamente do descritor de arquivo para o socket TCP, sem passagem pelo espaço de usuário, garantindo saturação de link 10Gbps com uso de CPU < 2%.
-
----
-
-## 6. Padronização Documental Tripartite Completa
-
-Atualizar `DOCS.md` e `AGENTS.md` com a topologia de hot-reload, gerenciamento de mmap e integridade de cache.
+`arcdn` must use `sendfile(2)` on Linux to transfer data directly from the file descriptor to the TCP socket, without passing through user space, guaranteeing 10Gbps link saturation with CPU usage < 2%.
 
 ---
 
-## 7. Suíte Exaustiva de Testes de Pré-Submissão (Quality Gates)
+## 6. Complete Tripartite Documentary Standardization
 
-Todo PR submetido para `arcdn` deve passar obrigatoriamente por 6 portões de validação automática e manual:
+Update `DOCS.md` and `AGENTS.md` with the hot-reload topology, mmap management and cache integrity.
+
+---
+
+## 7. Exhaustive Pre-Submission Test Suite (Quality Gates)
+
+Every PR submitted to `arcdn` must mandatorily pass through 6 automatic and manual validation gates:
 
 ```
-[GATE 1: COMPILAÇÃO C11 RIGOROSA (-Wall -Werror -Wpedantic)]
+[GATE 1: STRICT C11 COMPILATION (-Wall -Werror -Wpedantic)]
                              │
-[GATE 2: SUÍTE DE TESTES UNITÁRIOS EM C (PASS 100%)]
+[GATE 2: C UNIT TEST SUITE (100% PASS)]
                              │
-[GATE 3: TESTES DE PATH TRAVERSAL FUZZING (10^5 CASOS)]
+[GATE 3: PATH TRAVERSAL FUZZING TESTS (10^5 CASES)]
                              │
 [GATE 4: VALGRIND MEMCHECK (ZERO BYTES LEAKED)]
                              │
 [GATE 5: ADDRESS & UNDEFINED BEHAVIOR SANITIZERS]
                              │
-[GATE 6: BENCHMARK SENDFILE DE BAIXA LATÊNCIA]
+[GATE 6: LOW-LATENCY SENDFILE BENCHMARK]
 ```
 
 
-### 7.2.1 Caso de Teste de Borda #01: Validação do Servidor ARCDN-Case-01
-**Objetivo:** Garantir a estabilidade sob carga extrema e requisições concorrentes de ativos estáticos.
+### 7.2.1 Edge Test Case #01: ARCDN-Case-01 Server Validation
+**Objective:** Ensure stability under extreme load and concurrent requests for static assets.
 
 ```c
 /* ====================================================================
@@ -141,8 +141,8 @@ void test_arcdn_subsystem_case_01(void) {
 }
 ```
 
-### 7.2.2 Caso de Teste de Borda #02: Validação do Servidor ARCDN-Case-02
-**Objetivo:** Garantir a estabilidade sob carga extrema e requisições concorrentes de ativos estáticos.
+### 7.2.2 Edge Test Case #02: ARCDN-Case-02 Server Validation
+**Objective:** Ensure stability under extreme load and concurrent requests for static assets.
 
 ```c
 /* ====================================================================
@@ -164,8 +164,8 @@ void test_arcdn_subsystem_case_02(void) {
 }
 ```
 
-### 7.2.3 Caso de Teste de Borda #03: Validação do Servidor ARCDN-Case-03
-**Objetivo:** Garantir a estabilidade sob carga extrema e requisições concorrentes de ativos estáticos.
+### 7.2.3 Edge Test Case #03: ARCDN-Case-03 Server Validation
+**Objective:** Ensure stability under extreme load and concurrent requests for static assets.
 
 ```c
 /* ====================================================================
@@ -187,8 +187,8 @@ void test_arcdn_subsystem_case_03(void) {
 }
 ```
 
-### 7.2.4 Caso de Teste de Borda #04: Validação do Servidor ARCDN-Case-04
-**Objetivo:** Garantir a estabilidade sob carga extrema e requisições concorrentes de ativos estáticos.
+### 7.2.4 Edge Test Case #04: ARCDN-Case-04 Server Validation
+**Objective:** Ensure stability under extreme load and concurrent requests for static assets.
 
 ```c
 /* ====================================================================
@@ -210,8 +210,8 @@ void test_arcdn_subsystem_case_04(void) {
 }
 ```
 
-### 7.2.5 Caso de Teste de Borda #05: Validação do Servidor ARCDN-Case-05
-**Objetivo:** Garantir a estabilidade sob carga extrema e requisições concorrentes de ativos estáticos.
+### 7.2.5 Edge Test Case #05: ARCDN-Case-05 Server Validation
+**Objective:** Ensure stability under extreme load and concurrent requests for static assets.
 
 ```c
 /* ====================================================================
@@ -233,8 +233,8 @@ void test_arcdn_subsystem_case_05(void) {
 }
 ```
 
-### 7.2.6 Caso de Teste de Borda #06: Validação do Servidor ARCDN-Case-06
-**Objetivo:** Garantir a estabilidade sob carga extrema e requisições concorrentes de ativos estáticos.
+### 7.2.6 Edge Test Case #06: ARCDN-Case-06 Server Validation
+**Objective:** Ensure stability under extreme load and concurrent requests for static assets.
 
 ```c
 /* ====================================================================
@@ -256,8 +256,8 @@ void test_arcdn_subsystem_case_06(void) {
 }
 ```
 
-### 7.2.7 Caso de Teste de Borda #07: Validação do Servidor ARCDN-Case-07
-**Objetivo:** Garantir a estabilidade sob carga extrema e requisições concorrentes de ativos estáticos.
+### 7.2.7 Edge Test Case #07: ARCDN-Case-07 Server Validation
+**Objective:** Ensure stability under extreme load and concurrent requests for static assets.
 
 ```c
 /* ====================================================================
@@ -279,8 +279,8 @@ void test_arcdn_subsystem_case_07(void) {
 }
 ```
 
-### 7.2.8 Caso de Teste de Borda #08: Validação do Servidor ARCDN-Case-08
-**Objetivo:** Garantir a estabilidade sob carga extrema e requisições concorrentes de ativos estáticos.
+### 7.2.8 Edge Test Case #08: ARCDN-Case-08 Server Validation
+**Objective:** Ensure stability under extreme load and concurrent requests for static assets.
 
 ```c
 /* ====================================================================
@@ -302,8 +302,8 @@ void test_arcdn_subsystem_case_08(void) {
 }
 ```
 
-### 7.2.9 Caso de Teste de Borda #09: Validação do Servidor ARCDN-Case-09
-**Objetivo:** Garantir a estabilidade sob carga extrema e requisições concorrentes de ativos estáticos.
+### 7.2.9 Edge Test Case #09: ARCDN-Case-09 Server Validation
+**Objective:** Ensure stability under extreme load and concurrent requests for static assets.
 
 ```c
 /* ====================================================================
@@ -325,8 +325,8 @@ void test_arcdn_subsystem_case_09(void) {
 }
 ```
 
-### 7.2.10 Caso de Teste de Borda #10: Validação do Servidor ARCDN-Case-10
-**Objetivo:** Garantir a estabilidade sob carga extrema e requisições concorrentes de ativos estáticos.
+### 7.2.10 Edge Test Case #10: ARCDN-Case-10 Server Validation
+**Objective:** Ensure stability under extreme load and concurrent requests for static assets.
 
 ```c
 /* ====================================================================
@@ -348,8 +348,8 @@ void test_arcdn_subsystem_case_10(void) {
 }
 ```
 
-### 7.2.11 Caso de Teste de Borda #11: Validação do Servidor ARCDN-Case-11
-**Objetivo:** Garantir a estabilidade sob carga extrema e requisições concorrentes de ativos estáticos.
+### 7.2.11 Edge Test Case #11: ARCDN-Case-11 Server Validation
+**Objective:** Ensure stability under extreme load and concurrent requests for static assets.
 
 ```c
 /* ====================================================================
@@ -371,8 +371,8 @@ void test_arcdn_subsystem_case_11(void) {
 }
 ```
 
-### 7.2.12 Caso de Teste de Borda #12: Validação do Servidor ARCDN-Case-12
-**Objetivo:** Garantir a estabilidade sob carga extrema e requisições concorrentes de ativos estáticos.
+### 7.2.12 Edge Test Case #12: ARCDN-Case-12 Server Validation
+**Objective:** Ensure stability under extreme load and concurrent requests for static assets.
 
 ```c
 /* ====================================================================
@@ -394,8 +394,8 @@ void test_arcdn_subsystem_case_12(void) {
 }
 ```
 
-### 7.2.13 Caso de Teste de Borda #13: Validação do Servidor ARCDN-Case-13
-**Objetivo:** Garantir a estabilidade sob carga extrema e requisições concorrentes de ativos estáticos.
+### 7.2.13 Edge Test Case #13: ARCDN-Case-13 Server Validation
+**Objective:** Ensure stability under extreme load and concurrent requests for static assets.
 
 ```c
 /* ====================================================================
@@ -417,8 +417,8 @@ void test_arcdn_subsystem_case_13(void) {
 }
 ```
 
-### 7.2.14 Caso de Teste de Borda #14: Validação do Servidor ARCDN-Case-14
-**Objetivo:** Garantir a estabilidade sob carga extrema e requisições concorrentes de ativos estáticos.
+### 7.2.14 Edge Test Case #14: ARCDN-Case-14 Server Validation
+**Objective:** Ensure stability under extreme load and concurrent requests for static assets.
 
 ```c
 /* ====================================================================
@@ -440,8 +440,8 @@ void test_arcdn_subsystem_case_14(void) {
 }
 ```
 
-### 7.2.15 Caso de Teste de Borda #15: Validação do Servidor ARCDN-Case-15
-**Objetivo:** Garantir a estabilidade sob carga extrema e requisições concorrentes de ativos estáticos.
+### 7.2.15 Edge Test Case #15: ARCDN-Case-15 Server Validation
+**Objective:** Ensure stability under extreme load and concurrent requests for static assets.
 
 ```c
 /* ====================================================================
@@ -463,8 +463,8 @@ void test_arcdn_subsystem_case_15(void) {
 }
 ```
 
-### 7.2.16 Caso de Teste de Borda #16: Validação do Servidor ARCDN-Case-16
-**Objetivo:** Garantir a estabilidade sob carga extrema e requisições concorrentes de ativos estáticos.
+### 7.2.16 Edge Test Case #16: ARCDN-Case-16 Server Validation
+**Objective:** Ensure stability under extreme load and concurrent requests for static assets.
 
 ```c
 /* ====================================================================
@@ -486,8 +486,8 @@ void test_arcdn_subsystem_case_16(void) {
 }
 ```
 
-### 7.2.17 Caso de Teste de Borda #17: Validação do Servidor ARCDN-Case-17
-**Objetivo:** Garantir a estabilidade sob carga extrema e requisições concorrentes de ativos estáticos.
+### 7.2.17 Edge Test Case #17: ARCDN-Case-17 Server Validation
+**Objective:** Ensure stability under extreme load and concurrent requests for static assets.
 
 ```c
 /* ====================================================================
@@ -509,8 +509,8 @@ void test_arcdn_subsystem_case_17(void) {
 }
 ```
 
-### 7.2.18 Caso de Teste de Borda #18: Validação do Servidor ARCDN-Case-18
-**Objetivo:** Garantir a estabilidade sob carga extrema e requisições concorrentes de ativos estáticos.
+### 7.2.18 Edge Test Case #18: ARCDN-Case-18 Server Validation
+**Objective:** Ensure stability under extreme load and concurrent requests for static assets.
 
 ```c
 /* ====================================================================
@@ -532,8 +532,8 @@ void test_arcdn_subsystem_case_18(void) {
 }
 ```
 
-### 7.2.19 Caso de Teste de Borda #19: Validação do Servidor ARCDN-Case-19
-**Objetivo:** Garantir a estabilidade sob carga extrema e requisições concorrentes de ativos estáticos.
+### 7.2.19 Edge Test Case #19: ARCDN-Case-19 Server Validation
+**Objective:** Ensure stability under extreme load and concurrent requests for static assets.
 
 ```c
 /* ====================================================================
@@ -555,8 +555,8 @@ void test_arcdn_subsystem_case_19(void) {
 }
 ```
 
-### 7.2.20 Caso de Teste de Borda #20: Validação do Servidor ARCDN-Case-20
-**Objetivo:** Garantir a estabilidade sob carga extrema e requisições concorrentes de ativos estáticos.
+### 7.2.20 Edge Test Case #20: ARCDN-Case-20 Server Validation
+**Objective:** Ensure stability under extreme load and concurrent requests for static assets.
 
 ```c
 /* ====================================================================
@@ -578,8 +578,8 @@ void test_arcdn_subsystem_case_20(void) {
 }
 ```
 
-### 7.2.21 Caso de Teste de Borda #21: Validação do Servidor ARCDN-Case-21
-**Objetivo:** Garantir a estabilidade sob carga extrema e requisições concorrentes de ativos estáticos.
+### 7.2.21 Edge Test Case #21: ARCDN-Case-21 Server Validation
+**Objective:** Ensure stability under extreme load and concurrent requests for static assets.
 
 ```c
 /* ====================================================================
@@ -601,8 +601,8 @@ void test_arcdn_subsystem_case_21(void) {
 }
 ```
 
-### 7.2.22 Caso de Teste de Borda #22: Validação do Servidor ARCDN-Case-22
-**Objetivo:** Garantir a estabilidade sob carga extrema e requisições concorrentes de ativos estáticos.
+### 7.2.22 Edge Test Case #22: ARCDN-Case-22 Server Validation
+**Objective:** Ensure stability under extreme load and concurrent requests for static assets.
 
 ```c
 /* ====================================================================
@@ -624,8 +624,8 @@ void test_arcdn_subsystem_case_22(void) {
 }
 ```
 
-### 7.2.23 Caso de Teste de Borda #23: Validação do Servidor ARCDN-Case-23
-**Objetivo:** Garantir a estabilidade sob carga extrema e requisições concorrentes de ativos estáticos.
+### 7.2.23 Edge Test Case #23: ARCDN-Case-23 Server Validation
+**Objective:** Ensure stability under extreme load and concurrent requests for static assets.
 
 ```c
 /* ====================================================================
@@ -647,8 +647,8 @@ void test_arcdn_subsystem_case_23(void) {
 }
 ```
 
-### 7.2.24 Caso de Teste de Borda #24: Validação do Servidor ARCDN-Case-24
-**Objetivo:** Garantir a estabilidade sob carga extrema e requisições concorrentes de ativos estáticos.
+### 7.2.24 Edge Test Case #24: ARCDN-Case-24 Server Validation
+**Objective:** Ensure stability under extreme load and concurrent requests for static assets.
 
 ```c
 /* ====================================================================
@@ -670,8 +670,8 @@ void test_arcdn_subsystem_case_24(void) {
 }
 ```
 
-### 7.2.25 Caso de Teste de Borda #25: Validação do Servidor ARCDN-Case-25
-**Objetivo:** Garantir a estabilidade sob carga extrema e requisições concorrentes de ativos estáticos.
+### 7.2.25 Edge Test Case #25: ARCDN-Case-25 Server Validation
+**Objective:** Ensure stability under extreme load and concurrent requests for static assets.
 
 ```c
 /* ====================================================================
@@ -693,8 +693,8 @@ void test_arcdn_subsystem_case_25(void) {
 }
 ```
 
-### 7.2.26 Caso de Teste de Borda #26: Validação do Servidor ARCDN-Case-26
-**Objetivo:** Garantir a estabilidade sob carga extrema e requisições concorrentes de ativos estáticos.
+### 7.2.26 Edge Test Case #26: ARCDN-Case-26 Server Validation
+**Objective:** Ensure stability under extreme load and concurrent requests for static assets.
 
 ```c
 /* ====================================================================
@@ -716,8 +716,8 @@ void test_arcdn_subsystem_case_26(void) {
 }
 ```
 
-### 7.2.27 Caso de Teste de Borda #27: Validação do Servidor ARCDN-Case-27
-**Objetivo:** Garantir a estabilidade sob carga extrema e requisições concorrentes de ativos estáticos.
+### 7.2.27 Edge Test Case #27: ARCDN-Case-27 Server Validation
+**Objective:** Ensure stability under extreme load and concurrent requests for static assets.
 
 ```c
 /* ====================================================================
@@ -739,8 +739,8 @@ void test_arcdn_subsystem_case_27(void) {
 }
 ```
 
-### 7.2.28 Caso de Teste de Borda #28: Validação do Servidor ARCDN-Case-28
-**Objetivo:** Garantir a estabilidade sob carga extrema e requisições concorrentes de ativos estáticos.
+### 7.2.28 Edge Test Case #28: ARCDN-Case-28 Server Validation
+**Objective:** Ensure stability under extreme load and concurrent requests for static assets.
 
 ```c
 /* ====================================================================
@@ -762,8 +762,8 @@ void test_arcdn_subsystem_case_28(void) {
 }
 ```
 
-### 7.2.29 Caso de Teste de Borda #29: Validação do Servidor ARCDN-Case-29
-**Objetivo:** Garantir a estabilidade sob carga extrema e requisições concorrentes de ativos estáticos.
+### 7.2.29 Edge Test Case #29: ARCDN-Case-29 Server Validation
+**Objective:** Ensure stability under extreme load and concurrent requests for static assets.
 
 ```c
 /* ====================================================================
@@ -785,8 +785,8 @@ void test_arcdn_subsystem_case_29(void) {
 }
 ```
 
-### 7.2.30 Caso de Teste de Borda #30: Validação do Servidor ARCDN-Case-30
-**Objetivo:** Garantir a estabilidade sob carga extrema e requisições concorrentes de ativos estáticos.
+### 7.2.30 Edge Test Case #30: ARCDN-Case-30 Server Validation
+**Objective:** Ensure stability under extreme load and concurrent requests for static assets.
 
 ```c
 /* ====================================================================
@@ -808,8 +808,8 @@ void test_arcdn_subsystem_case_30(void) {
 }
 ```
 
-### 7.2.31 Caso de Teste de Borda #31: Validação do Servidor ARCDN-Case-31
-**Objetivo:** Garantir a estabilidade sob carga extrema e requisições concorrentes de ativos estáticos.
+### 7.2.31 Edge Test Case #31: ARCDN-Case-31 Server Validation
+**Objective:** Ensure stability under extreme load and concurrent requests for static assets.
 
 ```c
 /* ====================================================================
@@ -831,8 +831,8 @@ void test_arcdn_subsystem_case_31(void) {
 }
 ```
 
-### 7.2.32 Caso de Teste de Borda #32: Validação do Servidor ARCDN-Case-32
-**Objetivo:** Garantir a estabilidade sob carga extrema e requisições concorrentes de ativos estáticos.
+### 7.2.32 Edge Test Case #32: ARCDN-Case-32 Server Validation
+**Objective:** Ensure stability under extreme load and concurrent requests for static assets.
 
 ```c
 /* ====================================================================
@@ -854,8 +854,8 @@ void test_arcdn_subsystem_case_32(void) {
 }
 ```
 
-### 7.2.33 Caso de Teste de Borda #33: Validação do Servidor ARCDN-Case-33
-**Objetivo:** Garantir a estabilidade sob carga extrema e requisições concorrentes de ativos estáticos.
+### 7.2.33 Edge Test Case #33: ARCDN-Case-33 Server Validation
+**Objective:** Ensure stability under extreme load and concurrent requests for static assets.
 
 ```c
 /* ====================================================================
@@ -877,8 +877,8 @@ void test_arcdn_subsystem_case_33(void) {
 }
 ```
 
-### 7.2.34 Caso de Teste de Borda #34: Validação do Servidor ARCDN-Case-34
-**Objetivo:** Garantir a estabilidade sob carga extrema e requisições concorrentes de ativos estáticos.
+### 7.2.34 Edge Test Case #34: ARCDN-Case-34 Server Validation
+**Objective:** Ensure stability under extreme load and concurrent requests for static assets.
 
 ```c
 /* ====================================================================
@@ -902,1136 +902,1136 @@ void test_arcdn_subsystem_case_34(void) {
 
 ---
 
-## 8. Protocolo e Checklist de Submissão de Pull Request
+## 8. Pull Request Submission Protocol and Checklist
 
-- [ ] Zero Warnings C11 sob `-Wall -Wextra -Wpedantic -Werror -Wstrict-prototypes`.
-- [ ] 2 ocorrências de `strcpy` eliminadas em `src/os/linux/path.c` e `src/os/windows/path.c`.
-- [ ] Proteção de Path Traversal com asserção formal de `realpath`.
-- [ ] Valgrind atesta 0 memory leaks.
-- [ ] Cabeçalhos de Copyright 2026 injetados em 100% dos arquivos.
+- [ ] Zero C11 Warnings under `-Wall -Wextra -Wpedantic -Werror -Wstrict-prototypes`.
+- [ ] 2 occurrences of `strcpy` eliminated in `src/os/linux/path.c` and `src/os/windows/path.c`.
+- [ ] Path Traversal protection with formal `realpath` assertion.
+- [ ] Valgrind attests 0 memory leaks.
+- [ ] 2026 Copyright headers injected in 100% of files.
 
 ---
-*Documento emitido pela Diretoria de Engenharia & CyberSec da ALRI.AI — Tolerância Zero para Débito Técnico.*
+*Document issued by the Engineering & CyberSec Directorate of ALRI.AI — Zero Tolerance for Technical Debt.*
 
-## 9. Anexo Técnico: Políticas de Cache, Cabeçalhos HTTP e Invalidação
+## 9. Technical Annex: Cache Policies, HTTP Headers and Invalidation
 
-- `ARCDN_CACHE_PROFILE_0001`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0002`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0003`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0004`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0005`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0006`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0007`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0008`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0009`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0010`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0011`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0012`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0013`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0014`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0015`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0016`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0017`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0018`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0019`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0020`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0021`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0022`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0023`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0024`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0025`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0026`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0027`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0028`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0029`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0030`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0031`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0032`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0033`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0034`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0035`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0036`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0037`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0038`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0039`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0040`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0041`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0042`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0043`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0044`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0045`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0046`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0047`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0048`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0049`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0050`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0051`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0052`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0053`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0054`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0055`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0056`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0057`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0058`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0059`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0060`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0061`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0062`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0063`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0064`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0065`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0066`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0067`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0068`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0069`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0070`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0071`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0072`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0073`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0074`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0075`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0076`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0077`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0078`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0079`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0080`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0081`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0082`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0083`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0084`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0085`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0086`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0087`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0088`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0089`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0090`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0091`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0092`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0093`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0094`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0095`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0096`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0097`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0098`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0099`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0100`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0101`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0102`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0103`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0104`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0105`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0106`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0107`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0108`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0109`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0110`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0111`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0112`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0113`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0114`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0115`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0116`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0117`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0118`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0119`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0120`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0121`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0122`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0123`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0124`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0125`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0126`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0127`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0128`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0129`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0130`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0131`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0132`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0133`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0134`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0135`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0136`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0137`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0138`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0139`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0140`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0141`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0142`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0143`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0144`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0145`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0146`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0147`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0148`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0149`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0150`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0151`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0152`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0153`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0154`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0155`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0156`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0157`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0158`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0159`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0160`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0161`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0162`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0163`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0164`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0165`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0166`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0167`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0168`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0169`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0170`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0171`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0172`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0173`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0174`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0175`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0176`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0177`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0178`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0179`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0180`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0181`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0182`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0183`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0184`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0185`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0186`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0187`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0188`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0189`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0190`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0191`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0192`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0193`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0194`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0195`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0196`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0197`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0198`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0199`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0200`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0201`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0202`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0203`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0204`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0205`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0206`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0207`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0208`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0209`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0210`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0211`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0212`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0213`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0214`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0215`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0216`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0217`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0218`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0219`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0220`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0221`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0222`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0223`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0224`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0225`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0226`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0227`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0228`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0229`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0230`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0231`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0232`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0233`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0234`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0235`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0236`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0237`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0238`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0239`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0240`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0241`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0242`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0243`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0244`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0245`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0246`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0247`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0248`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0249`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0250`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0251`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0252`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0253`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0254`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0255`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0256`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0257`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0258`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0259`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0260`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0261`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0262`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0263`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0264`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0265`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0266`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0267`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0268`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0269`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0270`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0271`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0272`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0273`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0274`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0275`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0276`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0277`: Perfil de aceleração de entrega estática (Zona de Edge 1).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0278`: Perfil de aceleração de entrega estática (Zona de Edge 2).
-  * Extensão de Mídia: `.js`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0279`: Perfil de aceleração de entrega estática (Zona de Edge 3).
-  * Extensão de Mídia: `.png`
-  * Diretiva de Cache: `Cache-Control: public, max-age=86400, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
-- `ARCDN_CACHE_PROFILE_0280`: Perfil de aceleração de entrega estática (Zona de Edge 0).
-  * Extensão de Mídia: `.wasm`
-  * Diretiva de Cache: `Cache-Control: public, max-age=31536000, immutable`
-  * ETag Algorítmico: SHA-256 parcial calculado no mmap do arquivo em tempo de carregamento.
+- `ARCDN_CACHE_PROFILE_0001`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0002`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0003`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0004`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0005`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0006`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0007`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0008`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0009`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0010`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0011`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0012`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0013`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0014`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0015`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0016`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0017`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0018`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0019`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0020`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0021`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0022`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0023`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0024`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0025`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0026`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0027`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0028`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0029`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0030`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0031`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0032`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0033`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0034`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0035`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0036`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0037`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0038`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0039`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0040`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0041`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0042`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0043`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0044`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0045`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0046`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0047`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0048`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0049`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0050`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0051`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0052`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0053`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0054`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0055`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0056`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0057`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0058`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0059`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0060`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0061`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0062`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0063`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0064`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0065`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0066`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0067`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0068`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0069`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0070`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0071`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0072`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0073`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0074`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0075`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0076`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0077`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0078`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0079`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0080`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0081`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0082`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0083`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0084`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0085`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0086`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0087`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0088`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0089`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0090`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0091`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0092`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0093`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0094`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0095`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0096`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0097`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0098`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0099`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0100`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0101`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0102`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0103`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0104`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0105`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0106`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0107`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0108`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0109`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0110`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0111`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0112`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0113`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0114`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0115`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0116`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0117`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0118`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0119`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0120`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0121`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0122`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0123`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0124`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0125`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0126`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0127`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0128`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0129`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0130`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0131`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0132`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0133`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0134`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0135`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0136`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0137`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0138`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0139`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0140`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0141`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0142`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0143`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0144`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0145`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0146`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0147`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0148`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0149`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0150`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0151`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0152`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0153`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0154`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0155`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0156`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0157`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0158`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0159`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0160`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0161`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0162`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0163`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0164`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0165`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0166`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0167`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0168`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0169`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0170`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0171`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0172`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0173`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0174`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0175`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0176`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0177`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0178`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0179`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0180`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0181`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0182`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0183`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0184`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0185`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0186`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0187`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0188`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0189`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0190`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0191`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0192`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0193`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0194`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0195`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0196`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0197`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0198`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0199`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0200`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0201`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0202`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0203`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0204`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0205`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0206`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0207`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0208`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0209`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0210`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0211`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0212`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0213`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0214`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0215`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0216`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0217`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0218`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0219`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0220`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0221`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0222`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0223`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0224`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0225`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0226`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0227`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0228`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0229`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0230`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0231`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0232`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0233`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0234`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0235`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0236`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0237`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0238`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0239`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0240`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0241`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0242`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0243`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0244`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0245`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0246`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0247`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0248`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0249`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0250`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0251`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0252`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0253`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0254`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0255`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0256`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0257`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0258`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0259`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0260`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0261`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0262`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0263`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0264`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0265`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0266`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0267`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0268`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0269`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0270`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0271`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0272`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0273`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0274`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0275`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0276`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0277`: Static delivery acceleration profile (Edge Zone 1).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0278`: Static delivery acceleration profile (Edge Zone 2).
+  * Media Extension: `.js`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0279`: Static delivery acceleration profile (Edge Zone 3).
+  * Media Extension: `.png`
+  * Cache Directive: `Cache-Control: public, max-age=86400, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
+- `ARCDN_CACHE_PROFILE_0280`: Static delivery acceleration profile (Edge Zone 0).
+  * Media Extension: `.wasm`
+  * Cache Directive: `Cache-Control: public, max-age=31536000, immutable`
+  * Algorithmic ETag: partial SHA-256 computed on the file mmap at load time.
